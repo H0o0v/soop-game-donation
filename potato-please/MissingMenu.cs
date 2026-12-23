@@ -46,7 +46,8 @@ namespace PotatoDonation
         {
             Effects.OnBalloon(item.n); // 실제 후원과 똑같이 처리
             var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\t{item.n}\t{item.name}";
-            try { File.AppendAllText(LogPath, line + Environment.NewLine); } catch { }
+            try { File.AppendAllText(LogPath, line + Environment.NewLine); }
+            catch (Exception e) { MelonLoader.MelonLogger.Warning("Grant log write failed: " + e.Message); }
             Debuffs.ShowBanner($"누락 지급: {item.n}개 {item.name}");
             LoadRecords();
         }

@@ -20,7 +20,7 @@ namespace SoopDonation
         public static bool Connected => Environment.TickCount64 < Interlocked.Read(ref _aliveUntil);
 
         static HttpListener _http;
-        static int _port, _chats;
+        static int _port, _chats, _tab; // _tab: 마지막에 연 연동 페이지 번호
         static long _aliveUntil;
         static string _html, _key;
         static Action<string> _log;
@@ -39,7 +39,7 @@ namespace SoopDonation
             if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret)) { log("Bridge off (no ClientId/ClientSecret)"); return; }
             _key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             using (var r = new StreamReader(typeof(Bridge).Assembly.GetManifestResourceStream("SoopDonation.bridge.html")))
-                _html = r.ReadToEnd().Replace("/*CFG*/", $"window.CFG={{title:{Js(title)},word:{Js(word)},clientId:{Js(clientId.Trim())},clientSecret:{Js(clientSecret.Trim())}}};");
+                _html = r.ReadToEnd().Replace("/*CFG*/", $"window.CFG={{tab:0/*TAB*/,title:{Js(title)},word:{Js(word)},clientId:{Js(clientId.Trim())},clientSecret:{Js(clientSecret.Trim())}}};");
             var http = new HttpListener();
             try
             {
@@ -90,11 +90,17 @@ namespace SoopDonation
                 return;
             }
             if (!Same(req.Cookies[CookieName]?.Value)) { Reply(ctx, 403, "text/plain; charset=utf-8", "게임에서 F9를 누른 뒤 F10으로 연동 페이지를 열어 주세요."); return; }
-            if (req.HttpMethod == "GET" && path == "/") { Reply(ctx, 200, "text/html; charset=utf-8", _html); return; }
+            if (req.HttpMethod == "GET" && path == "/") 
+            {
+                // 페이지를 열 때마다 새 번호를 줌. 두 개를 열어도 마지막 페이지만 받아서 후원이 두 번 반영되지 않음.
+                Reply(ctx, 200, "text/html; charset=utf-8", _html.Replace("0/*TAB*/", Interlocked.Increment(ref _tab).ToString()));
+                return;
+            }
             if (req.HttpMethod != "POST") { Reply(ctx, 404, "text/plain", "not found"); return; }
 
             var origin = req.Headers["Origin"];
             if (origin != Origin) { Reply(ctx, 403, "text/plain", "forbidden"); return; }
+            if (req.Headers["X-Tab"] != Volatile.Read(ref _tab).ToString()) { Reply(ctx, 409, "text/plain", "newer page is open"); return; }
             if (path == "/balloon")
             {
                 if (req.ContentLength64 is < 1 or > 9) { Reply(ctx, 400, "text/plain", "bad count"); return; }

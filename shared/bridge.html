@@ -24,20 +24,34 @@ const $ = id => document.getElementById(id);
 const status = t => $('status').textContent = t;
 const log = t => { $('log').textContent = new Date().toLocaleTimeString() + '  ' + t + '\n' + $('log').textContent; };
 
+// 게임으로 보내기. 더 새 연동 페이지가 있거나(409) 게임이 다시 켜졌으면(403) 이 페이지는 연결을 끊음.
+let chat = null, timer = 0, stopped = false;
+async function post(path, body) {
+  if (stopped) return null;
+  const r = await fetch(path, { method: 'POST', body, headers: { 'X-Tab': CFG.tab } }).catch(() => null);
+  if (r && (r.status === 409 || r.status === 403) && !stopped) {
+    stopped = true;
+    clearInterval(timer);
+    try { if (chat) chat.disconnect(); } catch (e) { }
+    status(r.status === 409 ? '중지됨 - 다른 창에서 연동 페이지를 열었어요. 이 창에서 쓰려면 새로고침하세요.' : '중지됨 - 게임에서 F9, F10으로 다시 열어 주세요.');
+  }
+  return r;
+}
+
 async function sendToGame(count) {
-  const r = await fetch('/balloon', { method: 'POST', body: String(count) }).catch(() => null);
-  log(r && r.ok ? `게임으로 전달: 별풍선 ${count}개` : `게임 전달 실패 (게임이 꺼져 있나요?)`);
+  const r = await post('/balloon', String(count));
+  log(r && r.ok ? `게임으로 전달: 별풍선 ${count}개` : stopped ? '이 창은 중지되어 보내지 않았어요' : '게임 전달 실패 (게임이 꺼져 있나요?)');
 }
 document.title = $('title').textContent = CFG.title;
 $('test').onclick = () => { if (+$('n').value > 0) sendToGame(+$('n').value); };
 
 // 지정 단어가 들어간 채팅은 '있었다'는 신호만 보냄 (내용은 보내지 않음)
-const sendChat = () => fetch('/chat', { method: 'POST' }).catch(() => {});
+const sendChat = () => post('/chat');
 
 // 연동 해제: 이 주소(localhost)에 저장된 로그인 정보를 모두 지우고, 페이지를 새로 열어 채팅 연결과 화면 기록도 없앰
 $('unlink').hidden = !localStorage.refresh_token;
 $('unlink').onclick = () => {
-  if (!confirm('이 PC에 저장된 SOOP 로그인 정보를 삭제하고 연동을 끊을까요?')) return;
+  if (!confirm('이 PC에 저장된 SOOP 로그인 정보를 삭제하고 연동을 끊을까요? SOOP 계정에 남은 앱 연결은 SOOP에서 따로 해제해야 해요.')) return;
   localStorage.clear(); sessionStorage.clear();
   location.replace('/');
 };
@@ -45,15 +59,15 @@ $('unlink').onclick = () => {
 async function main() {
   if (!window.SOOP || !window.SOOP.ChatSDK) { status('SOOP SDK 로드 실패'); return; }
 
-  const chat = new window.SOOP.ChatSDK(CFG.clientId, CFG.clientSecret);
+  chat = new window.SOOP.ChatSDK(CFG.clientId, CFG.clientSecret);
   if (chat.init) chat.init();
-  // SDK가 state 값을 지원하지 않아, 이 탭에서 로그인 버튼을 누른 뒤 10분 안에 돌아온 인증 코드만 받음 (남이 만든 링크로 다른 계정이 연동되는 것 방지)
+  // SDK가 state 값을 지원하지 않아, 이 탭에서 로그인 버튼을 누른 뒤 5분 안에 돌아온 인증 코드만 받음 (남이 만든 링크로 다른 계정이 연동되는 것 방지)
   $('login').onclick = () => { sessionStorage.loginAt = Date.now(); chat.openAuth(); };
 
   let tokens = null;
   const code = new URLSearchParams(location.search).get('code');
   try {
-    const started = Date.now() - Number(sessionStorage.loginAt || 0) < 600000;
+    const started = Date.now() - Number(sessionStorage.loginAt || 0) < 300000;
     sessionStorage.removeItem('loginAt');
     if (code) history.replaceState(null, '', '/');     // 1회용 코드는 주소창에서 지움
     if (code && !started) log('이 탭에서 시작하지 않은 로그인이라 무시했어요. 연동하려면 로그인 버튼을 눌러 주세요.');
@@ -79,10 +93,10 @@ async function main() {
     sendToGame(msg.count);
   });
 
-  const alive = () => { if (!chat.isReady || chat.isReady()) fetch('/alive', { method: 'POST' }).catch(() => {}); };
+  const alive = () => { if (!chat.isReady || chat.isReady()) post('/alive'); };
   chat.setAuth(tokens.access_token);
   status('채팅 연결 중');
-  try { await chat.connect(); status('연결됨 - 후원 대기 중'); alive(); setInterval(alive, 10000); }
+  try { await chat.connect(); status('연결됨 - 후원 대기 중'); alive(); timer = setInterval(alive, 10000); }
   catch (e) { status('채팅 연결 실패'); log(String(e)); }
 }
 main();

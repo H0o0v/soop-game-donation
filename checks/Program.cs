@@ -28,10 +28,12 @@ Bridge.Start("t", "단어", "ID", "SECRET</script>", Port, _ => { });
 Check(Bridge.Running, "bridge starts");
 using var anon = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
 HttpResponseMessage Get(HttpClient c, string p) => c.GetAsync(root + p).Result;
+var tab = "";
 HttpResponseMessage Post(HttpClient c, string p, string body, string origin)
 {
     var m = new HttpRequestMessage(HttpMethod.Post, root + p) { Content = new StringContent(body) };
     if (origin != null) m.Headers.Add("Origin", origin);
+    m.Headers.Add("X-Tab", tab);
     return c.SendAsync(m).Result;
 }
 foreach (var p in new[] { "/", "/?code=x", "/open", "/open?k=wrong" })
@@ -43,11 +45,18 @@ Check((int)Post(anon, "/balloon", "33", root).StatusCode == 403, "no cookie: don
 using var user = new HttpClient();
 var page = Get(user, "/open?k=" + Bridge.OpenUrl.Split("k=")[1]).Content.ReadAsStringAsync().Result;
 Check(page.Contains("clientSecret:\"SECRET\\u003C/script") && !page.Contains("SECRET</script>"), "opened from the game: page served, key escaped");
+string TabOf(string h) => h.Split("tab:")[1].Split(",")[0];
+tab = TabOf(page);
 Check((int)Post(user, "/balloon", "33", "http://evil.example").StatusCode == 403 && (int)Post(user, "/balloon", "33", null).StatusCode == 403, "other origin refused");
 Check((int)Post(user, "/balloon", "-5", root).StatusCode == 400 && (int)Post(user, "/balloon", "1234567890", root).StatusCode == 400 && Bridge.Balloons.IsEmpty, "bad counts refused");
 Check(Post(user, "/balloon", "33", root).IsSuccessStatusCode && Bridge.Balloons.TryDequeue(out var n) && n == 33, "donation delivered");
 Post(user, "/chat", "", root); Check(Bridge.TakeChats() == 1 && Bridge.TakeChats() == 0, "chat signal delivered once");
 Check(!Bridge.Connected && Post(user, "/alive", "", root).IsSuccessStatusCode && Bridge.Connected, "connection status");
+var old = tab; tab = TabOf(Get(user, "/").Content.ReadAsStringAsync().Result);
+Check(tab != old && Post(user, "/balloon", "34", root).IsSuccessStatusCode, "second page takes over");
+tab = old;
+Check((int)Post(user, "/balloon", "34", root).StatusCode == 409 && (int)Post(user, "/chat", "", root).StatusCode == 409
+    && Bridge.Balloons.TryDequeue(out var once) && once == 34 && Bridge.Balloons.IsEmpty && Bridge.TakeChats() == 0, "first page stopped: one donation, one effect");
 Check((int)Get(user, "/x").StatusCode == 404, "unknown path 404");
 Bridge.Start("t", "", "ID", "SECRET", Port, _ => { });
 Check((int)Get(user, "/").StatusCode == 403, "restart invalidates old cookie");
