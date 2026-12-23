@@ -20,7 +20,7 @@ namespace SoopDonation
         public static bool Connected => Environment.TickCount64 < Interlocked.Read(ref _aliveUntil);
 
         static HttpListener _http;
-        static int _port, _chats, _tab; // _tab: 마지막에 연 연동 페이지 번호
+        static int _port, _chats, _issued, _tab; // _issued: 마지막으로 내준 페이지 번호, _tab: 지금 후원을 보낼 수 있는 페이지 번호
         static long _aliveUntil;
         static string _html, _key;
         static Action<string> _log;
@@ -39,7 +39,7 @@ namespace SoopDonation
             if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret)) { log("Bridge off (no ClientId/ClientSecret)"); return; }
             _key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             using (var r = new StreamReader(typeof(Bridge).Assembly.GetManifestResourceStream("SoopDonation.bridge.html")))
-                _html = r.ReadToEnd().Replace("/*CFG*/", $"window.CFG={{tab:0/*TAB*/,title:{Js(title)},word:{Js(word)},clientId:{Js(clientId.Trim())},clientSecret:{Js(clientSecret.Trim())}}};");
+                _html = r.ReadToEnd().Replace("/*CFG*/", $"window.CFG={{/*TAB*/title:{Js(title)},word:{Js(word)},clientId:{Js(clientId.Trim())},clientSecret:{Js(clientSecret.Trim())}}};");
             var http = new HttpListener();
             try
             {
@@ -90,16 +90,26 @@ namespace SoopDonation
                 return;
             }
             if (!Same(req.Cookies[CookieName]?.Value)) { Reply(ctx, 403, "text/plain; charset=utf-8", "게임에서 F9를 누른 뒤 F10으로 연동 페이지를 열어 주세요."); return; }
-            if (req.HttpMethod == "GET" && path == "/") 
+            if (req.HttpMethod == "GET" && path == "/")
             {
-                // 페이지를 열 때마다 새 번호를 줌. 두 개를 열어도 마지막 페이지만 받아서 후원이 두 번 반영되지 않음.
-                Reply(ctx, 200, "text/html; charset=utf-8", _html.Replace("0/*TAB*/", Interlocked.Increment(ref _tab).ToString()));
+                // 페이지마다 번호만 주고, 권한은 /claim(POST)으로만 넘김. 여는 것만으로는 쓰던 페이지가 중지되지 않음.
+                // own: 게임이나 이 페이지에서 연 경우. 다른 사이트가 연 페이지는 사용자가 버튼을 눌러야 시작함.
+                var own = req.Headers["Sec-Fetch-Site"] is "none" or "same-origin";
+                Reply(ctx, 200, "text/html; charset=utf-8", _html.Replace("/*TAB*/", $"tab:{Interlocked.Increment(ref _issued)},own:{(own ? "true" : "false")},"));
                 return;
             }
             if (req.HttpMethod != "POST") { Reply(ctx, 404, "text/plain", "not found"); return; }
 
             var origin = req.Headers["Origin"];
             if (origin != Origin) { Reply(ctx, 403, "text/plain", "forbidden"); return; }
+            if (path == "/claim")
+            {
+                if (!int.TryParse(req.Headers["X-Tab"], out var t) || t < 1 || t > Volatile.Read(ref _issued)) { Reply(ctx, 400, "text/plain", "bad tab"); return; }
+                Volatile.Write(ref _tab, t);
+                Reply(ctx, 200, "text/plain", "ok");
+                return;
+            }
+            // 마지막으로 시작한 페이지만 받음. 두 개를 열어도 후원이 두 번 반영되지 않음.
             if (req.Headers["X-Tab"] != Volatile.Read(ref _tab).ToString()) { Reply(ctx, 409, "text/plain", "newer page is open"); return; }
             if (path == "/balloon")
             {

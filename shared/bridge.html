@@ -15,7 +15,7 @@
 <body>
 <h1 id="title">SOOP 후원 연동</h1>
 <p>상태: <span id="status">준비 중</span></p>
-<p><button id="login" hidden>SOOP 로그인</button><button id="unlink" hidden>연동 해제 (로그인 정보 삭제)</button></p>
+<p><button id="login" hidden>SOOP 로그인</button><button id="here" hidden>이 창에서 연동 시작</button><button id="unlink" hidden>연동 해제 (로그인 정보 삭제)</button></p>
 <p>테스트 (실제 후원 없이 게임에 보내기): 별풍선 <input id="n" type="number" min="1" value="33" style="width:6em" aria-label="별풍선 개수">개 <button id="test">보내기</button></p>
 <div id="log"></div>
 <p><small>이 창을 열어두는 동안만 후원이 게임에 전달됩니다.</small></p>
@@ -25,7 +25,7 @@ const status = t => $('status').textContent = t;
 const log = t => { $('log').textContent = new Date().toLocaleTimeString() + '  ' + t + '\n' + $('log').textContent; };
 
 // 게임으로 보내기. 더 새 연동 페이지가 있거나(409) 게임이 다시 켜졌으면(403) 이 페이지는 연결을 끊음.
-let chat = null, timer = 0, stopped = false;
+let chat = null, timer = 0, stopped = false, claimed = false;
 async function post(path, body) {
   if (stopped) return null;
   const r = await fetch(path, { method: 'POST', body, headers: { 'X-Tab': CFG.tab } }).catch(() => null);
@@ -38,12 +38,18 @@ async function post(path, body) {
   return r;
 }
 
+// 이 창이 후원을 보내는 창이 됨 (먼저 쓰던 창은 중지)
+async function claim() {
+  if (!claimed) { const r = await post('/claim'); claimed = !!r && r.ok; }
+}
+
 async function sendToGame(count) {
   const r = await post('/balloon', String(count));
   log(r && r.ok ? `게임으로 전달: 별풍선 ${count}개` : stopped ? '이 창은 중지되어 보내지 않았어요' : '게임 전달 실패 (게임이 꺼져 있나요?)');
 }
 document.title = $('title').textContent = CFG.title;
-$('test').onclick = () => { if (+$('n').value > 0) sendToGame(+$('n').value); };
+$('test').onclick = () => { const n = +$('n').value; if (n > 0) claim().then(() => sendToGame(n)); };
+$('here').onclick = () => location.replace('/');
 
 // 지정 단어가 들어간 채팅은 '있었다'는 신호만 보냄 (내용은 보내지 않음)
 const sendChat = () => post('/chat');
@@ -74,6 +80,8 @@ async function main() {
     if (code && started) {
       tokens = await chat.getAuth(code);
     } else if (localStorage.refresh_token) {
+      // 다른 사이트가 연 창이면 자동으로 시작하지 않음 (쓰던 창이 몰래 중지되는 것 방지)
+      if (!CFG.own) { status('대기 중 - 이 창을 쓰려면 버튼을 눌러 주세요.'); $('here').hidden = false; return; }
       tokens = await chat.refreshAuth(localStorage.refresh_token);
     }
   } catch (e) {
@@ -96,6 +104,7 @@ async function main() {
   const alive = () => { if (!chat.isReady || chat.isReady()) post('/alive'); };
   chat.setAuth(tokens.access_token);
   status('채팅 연결 중');
+  await claim();
   try { await chat.connect(); status('연결됨 - 후원 대기 중'); alive(); timer = setInterval(alive, 10000); }
   catch (e) { status('채팅 연결 실패'); log(String(e)); }
 }

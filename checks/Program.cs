@@ -47,16 +47,28 @@ var page = Get(user, "/open?k=" + Bridge.OpenUrl.Split("k=")[1]).Content.ReadAsS
 Check(page.Contains("clientSecret:\"SECRET\\u003C/script") && !page.Contains("SECRET</script>"), "opened from the game: page served, key escaped");
 string TabOf(string h) => h.Split("tab:")[1].Split(",")[0];
 tab = TabOf(page);
+Check((int)Post(user, "/balloon", "33", root).StatusCode == 409, "page without claim refused");
+Check((int)Post(user, "/claim", "", "http://evil.example").StatusCode == 403 && (int)Post(anon, "/claim", "", root).StatusCode == 403 && Post(user, "/claim", "", root).IsSuccessStatusCode, "claim needs cookie and origin");
 Check((int)Post(user, "/balloon", "33", "http://evil.example").StatusCode == 403 && (int)Post(user, "/balloon", "33", null).StatusCode == 403, "other origin refused");
 Check((int)Post(user, "/balloon", "-5", root).StatusCode == 400 && (int)Post(user, "/balloon", "1234567890", root).StatusCode == 400 && Bridge.Balloons.IsEmpty, "bad counts refused");
 Check(Post(user, "/balloon", "33", root).IsSuccessStatusCode && Bridge.Balloons.TryDequeue(out var n) && n == 33, "donation delivered");
 Post(user, "/chat", "", root); Check(Bridge.TakeChats() == 1 && Bridge.TakeChats() == 0, "chat signal delivered once");
 Check(!Bridge.Connected && Post(user, "/alive", "", root).IsSuccessStatusCode && Bridge.Connected, "connection status");
 var old = tab; tab = TabOf(Get(user, "/").Content.ReadAsStringAsync().Result);
-Check(tab != old && Post(user, "/balloon", "34", root).IsSuccessStatusCode, "second page takes over");
+var next = tab; tab = old;
+Check(next != old && Post(user, "/alive", "", root).IsSuccessStatusCode, "opening a second page does not stop the first");
+tab = "999"; Check((int)Post(user, "/claim", "", root).StatusCode == 400, "unknown page cannot claim");
+tab = next;
+Check(Post(user, "/claim", "", root).IsSuccessStatusCode && Post(user, "/balloon", "34", root).IsSuccessStatusCode, "second page takes over");
 tab = old;
 Check((int)Post(user, "/balloon", "34", root).StatusCode == 409 && (int)Post(user, "/chat", "", root).StatusCode == 409
     && Bridge.Balloons.TryDequeue(out var once) && once == 34 && Bridge.Balloons.IsEmpty && Bridge.TakeChats() == 0, "first page stopped: one donation, one effect");
+string OwnOf(string site)
+{
+    var m = new HttpRequestMessage(HttpMethod.Get, root + "/"); if (site != null) m.Headers.Add("Sec-Fetch-Site", site);
+    return user.SendAsync(m).Result.Content.ReadAsStringAsync().Result.Split("own:")[1].Split(",")[0];
+}
+Check(OwnOf("none") == "true" && OwnOf("same-origin") == "true" && OwnOf("cross-site") == "false" && OwnOf("same-site") == "false" && OwnOf(null) == "false", "page opened by another site is marked");
 Check((int)Get(user, "/x").StatusCode == 404, "unknown path 404");
 Bridge.Start("t", "", "ID", "SECRET", Port, _ => { });
 Check((int)Get(user, "/").StatusCode == 403, "restart invalidates old cookie");
