@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,10 +8,11 @@ using Il2CppCarrotPlanet.UI;
 using HarmonyLib;
 using MelonLoader;
 using MelonLoader.Utils;
+using SoopDonation;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-[assembly: MelonInfo(typeof(CarrotDonation.Mod), "CarrotDonation", "1.2.0", "local")]
+[assembly: MelonInfo(typeof(CarrotDonation.Mod), "CarrotDonation", "2.0.0", "local")]
 [assembly: MelonGame("Carrot Cult", "Carrot Planet")]
 
 namespace CarrotDonation;
@@ -35,16 +35,14 @@ static class CheatGate
 
 public class Mod : MelonMod
 {
-    const string TestDonor = "테스트후원";
-    static string Donor = TestDonor;
+    const string Donor = "후원"; // the game wants a name; viewer nicknames never reach the game
     static readonly System.Random Rng = new();
 
-    static NetPlayer _target; // whose broadcast got the donation; null = the host
-    static NetPlayer P => _target != null ? _target : NetPlayer.Local;
+    static NetPlayer P => NetPlayer.Local;
     static NetContent C => NetContent.Instance;
     static NetWorld W => NetWorld.Instance;
     static Vector3 At => P.transform.position;
-    static Vector3 Look => P == NetPlayer.Local && Camera.main != null ? Camera.main.transform.forward : P.transform.forward;
+    static Vector3 Look => Camera.main != null ? Camera.main.transform.forward : P.transform.forward;
 
     static void Show(TwitchShow s, int amount) => C.ServerTwitchShow(s, At, Donor, Rng.Next(), amount);
 
@@ -76,8 +74,6 @@ public class Mod : MelonMod
     static readonly string[] Symbols = { "당근", "클로버", "별", "무지개", "폭탄", "코인" };
     static readonly string[] Prizes = { "즙 가득 당근 + 안전 수확!", "번개 수확!", "날쌘 깡충 + 천하장사 앞발!", "무지개!", "폭탄 당근!", "머니 잭팟!" };
     static SlotSymbol _symbol;
-    static string _slotDonor;
-    static NetPlayer _slotTarget;
     static float _spinAt = -100;
     static bool _spinning;
 
@@ -85,8 +81,6 @@ public class Mod : MelonMod
     {
         if (_spinning) { _status = "이미 도는 중"; return; }
         _symbol = SlotMachines.Draw();
-        _slotDonor = Donor;
-        _slotTarget = P;
         _spinAt = Time.realtimeSinceStartup;
         _spinning = true;
     }
@@ -116,7 +110,7 @@ public class Mod : MelonMod
             int n = stopped ? (int)_symbol : ((int)(t * 15) + i * 2) % Symbols.Length;
             reels += $"[ {Symbols[n]} ] ";
         }
-        return $"{_slotDonor}님의 슬롯머신\n{reels}\n{(_spinning ? "" : Prizes[(int)_symbol])}";
+        return $"후원 슬롯머신\n{reels}\n{(_spinning ? "" : Prizes[(int)_symbol])}";
     }
 
     static float _timeReset;
@@ -136,50 +130,32 @@ public class Mod : MelonMod
     const float Gap = 1.5f;        // seconds between queued events
     const float AlertSeconds = 4f;
 
-    static readonly ConcurrentQueue<(Station From, Donation D)> Incoming = new(); // filled by the SOOP threads
-    static readonly List<(Station From, Donation D, string Event)> Pending = new();
+    static readonly List<(int Count, string Event)> Pending = new();
     static Dictionary<int, string[]> _table = new();
-    static MelonPreferences_Entry<string> _bjId, _crewPref;
-    static List<Station> _stations = new(); // [0] is the host's own when set (see Mine)
-    static Station Mine;
     static float _nextAt, _alertUntil;
     static string _alert;
 
     static string TablePath => Path.Combine(MelonEnvironment.UserDataDirectory, "CarrotDonation_table.txt");
-    static string RecordPath => Path.Combine(MelonEnvironment.UserDataDirectory, "CarrotDonation_log.txt");
+    static string RecordPath => Path.Combine(MelonEnvironment.UserDataDirectory, "CarrotDonation_records.txt");
 
     public override void OnInitializeMelon()
     {
-        var cat = MelonPreferences.CreateCategory("CarrotDonation");
-        _bjId = cat.CreateEntry("BjId", "", description: "SOOP station ID (sooplive.co.kr/station/<ID>). Reads public chat, no login. Empty = off");
-        _crewPref = cat.CreateEntry("Crew", "", description: "Collab: other streamers as stationId:steamId, comma separated. Edit in game with F9");
-        MelonPreferences.Save();
-        Connect();
+        LoadTable();
+        PruneRecords();
+        BridgeConfig.Init("CarrotDonation", "당근 후원 연동", "", LoggerInstance.Msg);
     }
 
-    // Startup and saving in the F9 window: reread the settings and the table, then reconnect.
-    void Connect()
+    void LoadTable()
     {
-        foreach (var st in _stations) st.Reader?.Stop();
         try { _table = Table.Load(TablePath, Events.Select(e => e.Name).ToArray(), LoggerInstance.Warning); }
         catch (Exception e) { LoggerInstance.Error($"table: {e.Message}"); }
-        // Keep the same Station object for an unchanged ID so queued donations still know their player.
-        var wanted = Station.Parse(_bjId.Value + "," + _crewPref.Value);
-        var myId = _bjId.Value.Trim();
-        _stations = wanted.Select(w =>
-        {
-            var old = _stations.FirstOrDefault(s => s.Id == w.Id);
-            if (old == null) return w;
-            old.Steam = w.Steam;
-            return old;
-        }).ToList();
-        Mine = _stations.FirstOrDefault(s => s.Id == myId);
-        LoggerInstance.Msg($"후원표 {_table.Count}개, 방송국 {_stations.Count}곳. F8 테스트 패널, F9 연동 창");
-        foreach (var st in _stations)
-        {
-            st.Reader = new Soop(st.Id, d => Incoming.Enqueue((st, d)), LoggerInstance.Msg);
-            st.Reader.Start();
-        }
+        LoggerInstance.Msg($"후원표 {_table.Count}개. F8 테스트 패널, F9 연동 창");
+    }
+
+    void PruneRecords()
+    {
+        try { GrantLog.Prune(RecordPath, DateTime.Now); }
+        catch (Exception e) { LoggerInstance.Error($"record: {e.Message}"); }
     }
 
     static IEnumerable<NetPlayer> Players()
@@ -188,9 +164,6 @@ public class Mod : MelonMod
         for (int i = 0; i < all.Count; i++) if (all[i] != null) yield return all[i];
     }
 
-    // null = that streamer is not in this world (or not chosen yet)
-    static NetPlayer PlayerOf(Station s) => s == Mine ? NetPlayer.Local : s.Steam == 0 ? null : Players().FirstOrDefault(p => p.SteamId == s.Steam);
-
     // Game chat reaches collab partners who do not have this mod. Alone, the on-screen alert is enough.
     void Announce(string text)
     {
@@ -198,47 +171,37 @@ public class Mod : MelonMod
         catch (Exception e) { LoggerInstance.Error($"chat: {e.Message}"); }
     }
 
-    public override void OnDeinitializeMelon()
-    {
-        foreach (var st in _stations) st.Reader?.Stop();
-    }
+    public override void OnDeinitializeMelon() => Bridge.Stop();
 
-    void Record(Station from, Donation d, string result)
+    // Time, count and result only; lines older than 3 days are deleted.
+    void Record(int count, string result)
     {
-        var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\t{from.Id}\t{d.Nick}\t{d.Count}개\t{result}";
-        try { File.AppendAllText(RecordPath, line + "\n"); }
+        PruneRecords();
+        try { File.AppendAllText(RecordPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\t{count}개\t{result}\n"); }
         catch (Exception e) { LoggerInstance.Error($"record: {e.Message}"); }
     }
 
     void RunDonations()
     {
-        while (Incoming.TryDequeue(out var got))
+        while (Bridge.Balloons.TryDequeue(out var count))
         {
-            var (from, d) = got;
-            if (!_table.TryGetValue(d.Count, out var names)) { Record(from, d, "후원표에 없는 개수"); continue; }
-            // In someone else's world the host's mod handles this broadcast; queueing here would replay it later.
-            if (NetPlayer.Local != null && C != null && !C.IsServerInitialized) { Record(from, d, "방장이 아니라 실행 안 함"); continue; }
-            Record(from, d, "받음: " + string.Join(", ", names));
-            foreach (var n in names) Pending.Add((from, d, n));
+            if (!_table.TryGetValue(count, out var names)) { Record(count, "후원표에 없는 개수"); continue; }
+            // Events only work in a world we host; queueing here would replay them later.
+            if (NetPlayer.Local != null && C != null && !C.IsServerInitialized) { Record(count, "방장이 아니라 실행 안 함"); continue; }
+            Record(count, "받음: " + string.Join(", ", names));
+            foreach (var n in names) Pending.Add((count, n));
         }
 
         // Waits here while on the menu, not hosting, or a slot spin is still going.
         if (Pending.Count == 0 || _spinning || Time.realtimeSinceStartup < _nextAt || Blocked() != null) return;
-        // Oldest donation whose streamer is in the world; one absent streamer does not hold up the others.
-        var i = Pending.FindIndex(x => PlayerOf(x.From) != null);
-        if (i < 0) return;
-        var (src, don, name) = Pending[i];
-        Pending.RemoveAt(i);
+        var (num, name) = Pending[0];
+        Pending.RemoveAt(0);
         _nextAt = Time.realtimeSinceStartup + Gap;
-        _target = PlayerOf(src);
-        Donor = don.Nick;
-        var who = _stations.Count > 1 ? $" → {P.DisplayName}" : "";
-        _alert = $"{don.Nick}님 별풍선 {don.Count}개{who}\n{name}!";
+        _alert = $"별풍선 {num}개\n{name}!";
         _alertUntil = Time.realtimeSinceStartup + AlertSeconds;
         Fire(name, Events.First(e => e.Name == name).Run);
-        Announce($"{don.Nick}님 별풍선 {don.Count}개{who}: {name}!");
-        Record(src, don, "실행 " + _status);
-        _target = null;
+        Announce($"별풍선 {num}개: {name}!");
+        Record(num, "실행 " + _status);
     }
 
     public override void OnUpdate()
@@ -252,30 +215,34 @@ public class Mod : MelonMod
         if (_spinning && Time.realtimeSinceStartup - _spinAt >= SpinSeconds)
         {
             _spinning = false;
-            _target = _slotTarget;
             Fire("슬롯머신 결과", Payout);
-            _target = null;
-            Announce($"{_slotDonor}님 슬롯머신: {Prizes[(int)_symbol]}");
+            Announce($"슬롯머신: {Prizes[(int)_symbol]}");
         }
 
         RunDonations();
+        BridgeConfig.Tick();
 
         var k = Keyboard.current;
         if (k == null) return;
-        if (!_askedId && _stations.Count == 0 && Blocked() == null)
+        if (!_autoShown && Blocked() == null)
         {
-            _askedId = true; // first install: ask once per session
-            SetTyping(true);
+            _autoShown = true; // first install: show once per session
+            if (!Bridge.Running) _linkOpen = true;
         }
-        if (k.f9Key.wasPressedThisFrame) SetTyping(!_typing);
-        if (_typing) { TypeId(k); return; }
+        if (k.f9Key.wasPressedThisFrame) _linkOpen = !_linkOpen;
+        if (_linkOpen)
+        {
+            if (k.escapeKey.wasPressedThisFrame) _linkOpen = false;
+            if (k.f10Key.wasPressedThisFrame) Bridge.Open();
+            if (k.enterKey.wasPressedThisFrame) { LoadTable(); _alert = $"후원표 {_table.Count}개 적용"; _alertUntil = Time.realtimeSinceStartup + AlertSeconds; _linkOpen = false; }
+            return;
+        }
         if (k.f8Key.wasPressedThisFrame) _open = !_open;
         if (!_open) return;
         if (k.pageUpKey.wasPressedThisFrame) _sel = (_sel + Events.Length - 1) % Events.Length;
         if (k.pageDownKey.wasPressedThisFrame) _sel = (_sel + 1) % Events.Length;
         if (k.endKey.wasPressedThisFrame)
         {
-            Donor = TestDonor;
             Fire(Events[_sel].Name, Events[_sel].Run);
         }
     }
@@ -296,91 +263,12 @@ public class Mod : MelonMod
         return t;
     }
 
-    // --- F9 window: station IDs ---
-    const int MaxRows = 8;
-    static bool _typing, _askedId, _mapWasOn;
-    static readonly List<Station> _rows = new(); // [0] = the host's own; edited copy, applied on Enter
-    static int _row;
+    // --- F9 window: link status ---
+    static bool _linkOpen, _autoShown;
 
-    static void SetTyping(bool on)
-    {
-        if (on == _typing) return;
-        _typing = on;
-        var map = Controls._map; // the game's own controls, off while typing so the rabbit does not walk
-        if (on)
-        {
-            _rows.Clear();
-            _rows.Add(new Station { Id = _bjId.Value.Trim() });
-            _rows.AddRange(Station.Parse(_crewPref.Value));
-            _row = 0;
-            _mapWasOn = map != null && map.enabled;
-            if (_mapWasOn) map.Disable();
-        }
-        else if (_mapWasOn && map != null) map.Enable();
-    }
-
-    static NetPlayer[] Guests() => Players().Where(p => p != NetPlayer.Local && p.SteamId != 0).ToArray();
-
-    // Reads physical keys, so it works with the Korean IME on.
-    void TypeId(Keyboard k)
-    {
-        if (k.escapeKey.wasPressedThisFrame) { SetTyping(false); return; }
-        if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
-        {
-            _bjId.Value = _rows[0].Id;
-            _crewPref.Value = Station.Format(_rows.Skip(1).Where(x => x.Id != "" && x.Id != _rows[0].Id));
-            MelonPreferences.Save();
-            Connect();
-            SetTyping(false);
-            _alert = _stations.Count == 0 ? "SOOP 연동을 껐어요" : $"방송국 {_stations.Count}곳 저장됨";
-            _alertUntil = Time.realtimeSinceStartup + AlertSeconds;
-            return;
-        }
-
-        // One empty row is always offered below the last filled one.
-        if (_rows[_rows.Count - 1].Id != "" && _rows.Count < MaxRows) _rows.Add(new Station());
-        if (k.upArrowKey.wasPressedThisFrame) _row = (_row + _rows.Count - 1) % _rows.Count;
-        if (k.downArrowKey.wasPressedThisFrame) _row = (_row + 1) % _rows.Count;
-        var row = _rows[_row];
-
-        int turn = (k.rightArrowKey.wasPressedThisFrame ? 1 : 0) - (k.leftArrowKey.wasPressedThisFrame ? 1 : 0);
-        if (turn != 0 && _row > 0)
-        {
-            var ids = Guests().Select(p => p.SteamId).ToList();
-            if (ids.Count > 0)
-            {
-                int at = ids.IndexOf(row.Steam);
-                row.Steam = ids[at < 0 ? 0 : (at + turn + ids.Count) % ids.Count];
-            }
-        }
-
-        if (k.backspaceKey.wasPressedThisFrame && row.Id.Length > 0) row.Id = row.Id.Substring(0, row.Id.Length - 1);
-        if (k.deleteKey.wasPressedThisFrame) { row.Id = ""; row.Steam = 0; }
-        if (row.Id.Length >= 30) return;
-        for (var c = Key.A; c <= Key.Z; c++) if (k[c].wasPressedThisFrame) row.Id += (char)('a' + (c - Key.A));
-        for (int d = 0; d < 10; d++)
-            if (k[d == 0 ? Key.Digit0 : Key.Digit1 + (d - 1)].wasPressedThisFrame || k[Key.Numpad0 + d].wasPressedThisFrame) row.Id += d;
-        if (k.minusKey.wasPressedThisFrame) row.Id += k.shiftKey.isPressed ? "_" : "-";
-    }
-
-    static string IdText()
-    {
-        var t = "당근 후원 · SOOP 연동\n방송국 ID = 방송국 주소의 끝부분 (예: sooplive.co.kr/station/abc123 → abc123)\n\n";
-        for (int i = 0; i < _rows.Count; i++)
-        {
-            var row = _rows[i];
-            t += (i == _row ? "▶ " : "    ") + (i == 0 ? "내 방송국: " : $"합방 {i}: ") + row.Id + (i == _row ? "_" : "");
-            if (i > 0 && row.Id != "")
-            {
-                var p = row.Steam == 0 ? null : Players().FirstOrDefault(x => x.SteamId == row.Steam);
-                t += "  →  " + (p != null ? p.DisplayName : row.Steam == 0 ? "플레이어 미지정 (←/→)" : "지금 접속 안 함");
-            }
-            var live = _stations.FirstOrDefault(s => s.Id == row.Id && row.Id != "");
-            t += (live?.Reader != null ? $"   [{live.Reader.Status}]" : "") + "\n";
-        }
-        return t + "\n↑/↓ 줄 이동 · ←/→ 합방 플레이어 선택 · Delete 줄 지우기\nEnter 저장 후 연결 · F9 / ESC 저장 안 하고 닫기\n" +
-            "합방은 월드를 연 방장만 입력하면 됩니다. 로그인은 필요 없어요.";
-    }
+    static string LinkText() => $"당근 후원 · SOOP 연동\n\n상태: {BridgeConfig.Status}\n\n" +
+        "연동 페이지에서 SOOP에 로그인하고, 방송하는 동안 그 페이지를 열어 두세요.\n\n" +
+        "F10 연동 페이지 열기 · Enter 후원표 다시 읽기 · F9 / ESC 닫기";
 
     void Fire(string name, Action run)
     {
@@ -406,12 +294,12 @@ public class Mod : MelonMod
         if (_guiBroken) return;
         try
         {
-            if (_typing) { Text(Screen.width * 0.22f, Screen.height * 0.2f, Screen.height / 40, IdText()); return; }
+            if (_linkOpen) { Text(Screen.width * 0.22f, Screen.height * 0.2f, Screen.height / 40, LinkText()); return; }
             var slot = SlotText();
             if (slot != null) Text(Screen.width * 0.3f, Screen.height * 0.25f, Screen.height / 22, slot);
             else if (Time.realtimeSinceStartup < _alertUntil) Text(Screen.width * 0.3f, Screen.height * 0.25f, Screen.height / 22, _alert);
             if (!_open) return;
-            var t = $"당근 후원 (F8 닫기 · F9 방송국 ID)\nSOOP: {(_stations.Count == 0 ? "꺼짐 (방송국 ID 없음)" : string.Join(", ", _stations.Select(x => x.Id + " " + x.Reader?.Status)))} · 대기 {Pending.Count}\n";
+            var t = $"당근 후원 (F8 닫기 · F9 연동)\nSOOP: {BridgeConfig.Status} · 대기 {Pending.Count}\n";
             for (int i = 0; i < Events.Length; i++) t += (i == _sel ? "▶ " : "    ") + Events[i].Name + "\n";
             t += "PgUp/PgDn 선택 · End 실행\n" + (Blocked() ?? _status);
             Text(Screen.height / 50, Screen.height * 0.16f, Screen.height / 50, t);

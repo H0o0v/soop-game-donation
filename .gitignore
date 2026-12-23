@@ -6,4 +6,4 @@ obj/
 *.pdb
 MelonPreferences.cfg
 *_grants.txt
-CarrotDonation_log.txt
+CarrotDonation_*.txt

@@ -11,7 +11,8 @@
     <Gen>$(GameDir)\MelonLoader\Il2CppAssemblies</Gen>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="SoopCheck/**" />
+    <Compile Include="../shared/*.cs" />
+    <EmbeddedResource Include="../shared/bridge.html" LogicalName="SoopDonation.bridge.html" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="$(GameDir)\MelonLoader\net6\MelonLoader.dll" Private="false" />

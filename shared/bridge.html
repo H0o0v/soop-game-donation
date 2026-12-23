@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>감자 후원 연동</title>
+<title>SOOP 후원 연동</title>
 <script>/*CFG*/</script>
 <script src="https://static.sooplive.com/build/chat-sdk/sooplive-chat-sdk.js"></script>
 <style>
@@ -13,16 +13,10 @@
 </style>
 </head>
 <body>
-<h1>🥔 감자 후원 연동</h1>
+<h1 id="title">SOOP 후원 연동</h1>
 <p>상태: <span id="status">준비 중</span></p>
 <p><button id="login" hidden>SOOP 로그인</button><button id="unlink" hidden>연동 해제 (로그인 정보 삭제)</button></p>
-<p>테스트 (실제 후원 없이 게임에 보내기):
-  <button data-n="33">33개</button><button data-n="330">330개</button>
-  <button data-n="34">34개</button><button data-n="340">340개</button>
-  <button data-n="100">100개 감자감자</button><button data-n="200">200개 눈보라</button><button data-n="1000">1000개 피버</button>
-  <button data-n="50">50개 방해룰렛</button><button data-n="51">51개 수호천사</button><button data-n="112">112개 채소주문</button><button data-n="77">77개 돈 증가</button><button data-n="78">78개 돈 감소</button>
-  <button id="chatTest">"감자" 채팅 10개</button>
-</p>
+<p>테스트 (실제 후원 없이 게임에 보내기): 별풍선 <input id="n" type="number" min="1" value="33" style="width:6em" aria-label="별풍선 개수">개 <button id="test">보내기</button></p>
 <div id="log"></div>
 <p><small>이 창을 열어두는 동안만 후원이 게임에 전달됩니다.</small></p>
 <script>
@@ -34,11 +28,11 @@ async function sendToGame(count) {
   const r = await fetch('/balloon', { method: 'POST', body: String(count) }).catch(() => null);
   log(r && r.ok ? `게임으로 전달: 별풍선 ${count}개` : `게임 전달 실패 (게임이 꺼져 있나요?)`);
 }
-document.querySelectorAll('button[data-n]').forEach(b => b.onclick = () => sendToGame(+b.dataset.n));
+document.title = $('title').textContent = CFG.title;
+$('test').onclick = () => { if (+$('n').value > 0) sendToGame(+$('n').value); };
 
-// "감자"가 들어간 채팅만 게임에 알림 (게임이 감자감자 진행 중일 때만 반영)
+// 지정 단어가 들어간 채팅은 '있었다'는 신호만 보냄 (내용은 보내지 않음)
 const sendChat = () => fetch('/chat', { method: 'POST' }).catch(() => {});
-$('chatTest').onclick = () => { for (let i = 0; i < 10; i++) sendChat(); log('테스트: "감자" 채팅 10개 전달'); };
 
 // 연동 해제: 이 주소(localhost)에 저장된 로그인 정보를 모두 지우고, 페이지를 새로 열어 채팅 연결과 화면 기록도 없앰
 $('unlink').hidden = !localStorage.refresh_token;
@@ -49,22 +43,21 @@ $('unlink').onclick = () => {
 };
 
 async function main() {
-  if (!CFG.clientId || !CFG.clientSecret) {
-    status('Client ID / Secret 없음');
-    log('게임 폴더 UserData\\MelonPreferences.cfg 의 [PotatoDonation] 에 ClientId, ClientSecret 을 넣고 게임을 다시 켜세요.');
-    return;
-  }
   if (!window.SOOP || !window.SOOP.ChatSDK) { status('SOOP SDK 로드 실패'); return; }
 
   const chat = new window.SOOP.ChatSDK(CFG.clientId, CFG.clientSecret);
   if (chat.init) chat.init();
-  $('login').onclick = () => chat.openAuth();
+  // SDK가 state 값을 지원하지 않아, 이 탭에서 로그인 버튼을 누른 뒤 10분 안에 돌아온 인증 코드만 받음 (남이 만든 링크로 다른 계정이 연동되는 것 방지)
+  $('login').onclick = () => { sessionStorage.loginAt = Date.now(); chat.openAuth(); };
 
   let tokens = null;
   const code = new URLSearchParams(location.search).get('code');
   try {
-    if (code) {
-      history.replaceState(null, '', '/');            // 1회용 코드는 주소창에서 지움
+    const started = Date.now() - Number(sessionStorage.loginAt || 0) < 600000;
+    sessionStorage.removeItem('loginAt');
+    if (code) history.replaceState(null, '', '/');     // 1회용 코드는 주소창에서 지움
+    if (code && !started) log('이 탭에서 시작하지 않은 로그인이라 무시했어요. 연동하려면 로그인 버튼을 눌러 주세요.');
+    if (code && started) {
       tokens = await chat.getAuth(code);
     } else if (localStorage.refresh_token) {
       tokens = await chat.refreshAuth(localStorage.refresh_token);
@@ -78,7 +71,7 @@ async function main() {
   $('unlink').hidden = false;
 
   chat.handleMessageReceived((action, msg) => {
-    if (action === 'MESSAGE' && typeof msg.message === 'string' && msg.message.includes('감자')) { sendChat(); return; }
+    if (action === 'MESSAGE') { if (CFG.word && typeof msg.message === 'string' && msg.message.includes(CFG.word)) sendChat(); return; }
     // 도전미션 후원도 별풍선과 같은 개수표로 발동 (후원 시점 기준, 미션 실패 환불은 반영 안 함)
     if (action !== 'BALLOON_GIFTED' && action !== 'CHALLENGE_MISSION_GIFTED') return;
     if (msg.fromVod) { log(`VOD 별풍선 ${msg.count}개 (무시)`); return; }
@@ -86,9 +79,10 @@ async function main() {
     sendToGame(msg.count);
   });
 
+  const alive = () => { if (!chat.isReady || chat.isReady()) fetch('/alive', { method: 'POST' }).catch(() => {}); };
   chat.setAuth(tokens.access_token);
   status('채팅 연결 중');
-  try { await chat.connect(); status('연결됨 - 후원 대기 중'); }
+  try { await chat.connect(); status('연결됨 - 후원 대기 중'); alive(); setInterval(alive, 10000); }
   catch (e) { status('채팅 연결 실패'); log(String(e)); }
 }
 main();

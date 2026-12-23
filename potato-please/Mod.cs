@@ -1,16 +1,12 @@
-﻿using System;
-using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.IO;
-using System.Net;
-using System.Text;
+using System;
 using MelonLoader;
+using SoopDonation;
 using Il2CppPotatoPeeler;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using Random = System.Random;
 
-[assembly: MelonInfo(typeof(PotatoDonation.Mod), "PotatoDonation", "1.0.0", "PotatoDonation")]
+[assembly: MelonInfo(typeof(PotatoDonation.Mod), "PotatoDonation", "2.0.0", "PotatoDonation")]
 [assembly: MelonGame(null, "PotatoPlease")]
 
 namespace PotatoDonation
@@ -18,162 +14,27 @@ namespace PotatoDonation
     // 로그는 영어: MelonLoader 콘솔이 한글을 깨뜨림.
     public class Mod : MelonMod
     {
-        static readonly ConcurrentQueue<int> Balloons = new ConcurrentQueue<int>();
-        static int PotatoChats; // "감자" 채팅 수 (HTTP/SOOP 스레드에서 증가, 메인 스레드에서 소비)
-        public static Mod Instance { get; private set; }
-        public string BjId => _bjId.Value;
-        public bool HasOfficialSdk => !string.IsNullOrWhiteSpace(_clientId.Value);
-        public static void AddPotatoChats(int n) => System.Threading.Interlocked.Add(ref PotatoChats, n);
-        public void OpenWebPage()
-        {
-            if (_http == null) { Debuffs.ShowBanner(BridgeError ?? "공식 SDK 웹 연동이 꺼져 있어요 (cfg에 ClientId를 넣고 게임 재시작)"); return; }
-            Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true });
-        }
-
-        // 인게임 창에서 방송국 ID 저장 → cfg에 쓰고 바로 재연결
-        public void SetBjId(string id)
-        {
-            _bjId.Value = (id ?? "").Trim();
-            _cat.SaveToFile(false);
-            _cfgTime = File.GetLastWriteTimeUtc(CfgPath);
-            StartSoop();
-        }
-        MelonPreferences_Entry<string> _clientId, _clientSecret;
-        MelonPreferences_Entry<int> _port;
-        HttpListener _http;
-
-        string Url => $"http://localhost:{_port.Value}/";
-
         public override void OnInitializeMelon()
         {
-            Instance = this;
-            var cat = MelonPreferences.CreateCategory("PotatoDonation");
-            _clientId = cat.CreateEntry("ClientId", "", description: "SOOP Developers Client ID");
-            _clientSecret = cat.CreateEntry("ClientSecret", "", description: "SOOP Developers Client Secret");
-            _port = cat.CreateEntry("Port", 8787, description: "Local bridge port. SOOP Redirect URL = http://localhost:<Port>/");
-            _bjId = cat.CreateEntry("BjId", "", description: "Temporary link: your SOOP station ID (reads public chat, no login). Empty = off");
-            _cat = cat;
-            SoopChatReader.LogUnknown = cat.CreateEntry("LogUnknownPackets", false,
-                description: "Debug: log unknown SOOP chat packets (may include viewer IDs). Keep false").Value;
-            cat.SaveToFile(false);
-            _cfgTime = File.GetLastWriteTimeUtc(CfgPath);
-            StartSoop();
+            BridgeConfig.Init("PotatoDonation", "감자 후원 연동", "감자", LoggerInstance.Msg);
             MissingMenu.LoadRecords(); // 3일 지난 지급 기록 삭제
-
-            // 웹 브리지는 공식 SDK(ClientId 있음)일 때만 필요. 임시 연동만 쓰면 포트를 열지 않음.
-            if (!HasOfficialSdk) { LoggerInstance.Msg("Web bridge off (no ClientId). F9 = in-game panel"); return; }
-            try
-            {
-                _http = new HttpListener();
-                _http.Prefixes.Add(Url);
-                _http.Start();
-                _http.BeginGetContext(OnRequest, null);
-                LoggerInstance.Msg($"Bridge running at {Url} (F9 = in-game panel)");
-            }
-            catch (Exception e)
-            {
-                // 다른 프로그램이 포트를 쓰는 중 등: 모드의 나머지 기능은 그대로 동작
-                _http = null;
-                BridgeError = $"포트 {_port.Value}을(를) 열 수 없어요. cfg의 Port를 다른 번호로 바꾸고 SOOP Redirect URL도 맞춰 주세요.";
-                LoggerInstance.Warning($"Web bridge failed on port {_port.Value}: {e.Message}");
-            }
         }
 
-        public static string BridgeError;
-
-        public override void OnDeinitializeMelon() { _http?.Close(); SoopChatReader.Stop(); }
-
-        // 게임 실행 중에 cfg를 고쳐도 반영: 3초마다 파일 시각 확인 → 다시 읽고 BjId 바뀌면 재연결.
-        // (안 하면 종료 시 MelonLoader가 메모리의 옛 값으로 cfg를 덮어씀)
-        MelonPreferences_Entry<string> _bjId;
-        MelonPreferences_Category _cat;
-        DateTime _cfgTime, _nextCfgCheck;
-        string _runningBj;
-        static string CfgPath => Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "MelonPreferences.cfg");
-
-        void StartSoop()
-        {
-            if (_bjId.Value == _runningBj) return;
-            SoopChatReader.Stop();
-            _runningBj = _bjId.Value;
-            SoopChatReader.Start(_runningBj, n => Balloons.Enqueue(n), () => System.Threading.Interlocked.Increment(ref PotatoChats));
-            LoggerInstance.Msg($"SOOP chat: {SoopChatReader.Status} (bj set={_runningBj.Length > 0})");
-        }
-
-        void CheckCfg()
-        {
-            if (DateTime.UtcNow < _nextCfgCheck) return;
-            _nextCfgCheck = DateTime.UtcNow.AddSeconds(3);
-            var t = File.GetLastWriteTimeUtc(CfgPath);
-            if (t == _cfgTime) return;
-            _cfgTime = t;
-            _cat.LoadFromFile(false);
-            StartSoop();
-        }
-
-        // HttpListener 스레드. 게임 API는 메인 스레드에서만 → 큐에 넣고 OnUpdate에서 처리.
-        void OnRequest(IAsyncResult ar)
-        {
-            HttpListenerContext ctx;
-            try { ctx = _http.EndGetContext(ar); } catch { return; }
-            _http.BeginGetContext(OnRequest, null);
-            try
-            {
-                var req = ctx.Request;
-                // 다른 사이트가 브라우저로 몰래 POST 하는 것 차단: 같은 출처만 허용
-                var origin = req.Headers["Origin"];
-                if (req.HttpMethod == "POST" && origin != null && origin.TrimEnd('/') != Url.TrimEnd('/'))
-                { Reply(ctx, 403, "text/plain", "forbidden"); return; }
-
-                if (req.HttpMethod == "POST" && req.Url.AbsolutePath == "/balloon"
-                    && int.TryParse(new StreamReader(req.InputStream).ReadToEnd(), out var count) && count > 0)
-                {
-                    Balloons.Enqueue(count);
-                    Reply(ctx, 200, "text/plain", "ok");
-                }
-                else if (req.HttpMethod == "POST" && req.Url.AbsolutePath == "/chat")
-                {
-                    System.Threading.Interlocked.Increment(ref PotatoChats);
-                    Reply(ctx, 200, "text/plain", "ok");
-                }
-                else
-                    // 키는 HTML 안에 넣음: 별도 .js로 주면 다른 사이트가 <script>로 읽어갈 수 있음
-                    Reply(ctx, 200, "text/html; charset=utf-8", Page().Replace("/*CFG*/",
-                        $"window.CFG={{clientId:{Js(_clientId.Value)},clientSecret:{Js(_clientSecret.Value)}}};"));
-            }
-            catch (Exception e) { LoggerInstance.Error(e.ToString()); try { ctx.Response.Abort(); } catch { } }
-        }
-
-        static string Js(string s) => System.Text.Json.JsonSerializer.Serialize(s ?? "").Replace("<", "\\u003c");
-
-        static string Page()
-        {
-            using var s = typeof(Mod).Assembly.GetManifestResourceStream("PotatoDonation.bridge.html");
-            return new StreamReader(s).ReadToEnd();
-        }
-
-        static void Reply(HttpListenerContext ctx, int code, string type, string body)
-        {
-            var bytes = Encoding.UTF8.GetBytes(body);
-            ctx.Response.StatusCode = code;
-            ctx.Response.ContentType = type;
-            ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
-            ctx.Response.Close();
-        }
+        public override void OnDeinitializeMelon() => Bridge.Stop();
 
         public override void OnGUI() { Debuffs.OnGUI(); Panel.OnGUI(); MissingMenu.OnGUI(); }
 
         public override void OnUpdate()
         {
-            while (Balloons.TryDequeue(out var n)) Effects.OnBalloon(n);
-            Effects.OnPotatoChats(System.Threading.Interlocked.Exchange(ref PotatoChats, 0));
+            while (Bridge.Balloons.TryDequeue(out var n)) Effects.OnBalloon(n);
+            Effects.OnPotatoChats(Bridge.TakeChats());
             Effects.Tick();
-            CheckCfg();
+            BridgeConfig.Tick();
             Panel.Tick();
 
             var kb = Keyboard.current;
             if (kb == null) return;
-            if (Panel.Open) Panel.Typing(kb); else MissingMenu.Update(kb); // ID 입력 중 W/S가 메뉴를 움직이지 않게
+            if (Panel.Open) Panel.Keys(kb); else MissingMenu.Update(kb);
             if (kb[Key.F9].wasPressedThisFrame) Panel.Toggle();
         }
     }

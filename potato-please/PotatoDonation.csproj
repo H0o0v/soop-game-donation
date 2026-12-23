@@ -24,10 +24,11 @@
     <Reference Include="$(ML)\Il2CppAssemblies\UnityEngine.TextRenderingModule.dll" Private="false" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="bridge.html" LogicalName="PotatoDonation.bridge.html" />
+    <Compile Include="../shared/*.cs" />
+    <EmbeddedResource Include="../shared/bridge.html" LogicalName="SoopDonation.bridge.html" />
   </ItemGroup>
-  <!-- 빌드하면 게임의 Mods 폴더로 복사 -->
-  <Target Name="CopyToMods" AfterTargets="Build">
+  <!-- -p:Install=true로 빌드하면 게임의 Mods 폴더로 복사 -->
+  <Target Name="CopyToMods" AfterTargets="Build" Condition="'$(Install)' == 'true'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\Mods" />
   </Target>
 </Project>

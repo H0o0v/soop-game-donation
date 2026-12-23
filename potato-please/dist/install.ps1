@@ -72,7 +72,7 @@ try {
     Write-Host '다음 단계:' -ForegroundColor Yellow
     Write-Host ' 1. Steam에서 게임을 실행하세요. 처음 한 번은 MelonLoader 준비 때문에 몇 분 걸려요.'
     Write-Host ' 2. 게임에 들어가면 연동 창이 자동으로 떠요 (F9로 다시 열기).'
-    Write-Host ' 3. 방송국 ID를 키보드로 치고 Enter. 방송이 켜져 있으면 "연결됨"이 떠요.'
+    Write-Host ' 3. README.txt의 [연동 준비]대로 앱 키를 넣고, F9 > F10에서 SOOP에 로그인하세요.'
     Write-Host ' 4. 후원이 누락되면 F7 누락 지급 메뉴를 쓰세요.'
 } catch {
     Write-Host ''

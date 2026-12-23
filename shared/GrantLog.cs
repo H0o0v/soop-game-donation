@@ -2,9 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 
-namespace PotatoDonation
+namespace SoopDonation
 {
-    // 수동 지급 기록 파일. 개인정보처리방침대로 3일 지난 줄은 파일에서 삭제 (게임 시작·F7 열기·지급 때마다).
+    // 지급 기록 파일(시각·개수·효과만). 개인정보처리방침대로 3일 지난 줄은 파일에서 삭제.
     public static class GrantLog
     {
         public static string[] Prune(string path, DateTime now)
