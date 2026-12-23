@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <AssemblyName>CarrotDonation</AssemblyName>
+    <DebugType>none</DebugType>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <GameDir>D:\Program Files (x86)\Steam\steamapps\common\Carrot Planet</GameDir>
+    <Gen>$(GameDir)\MelonLoader\Il2CppAssemblies</Gen>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="SoopCheck/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="$(GameDir)\MelonLoader\net6\MelonLoader.dll" Private="false" />
+    <Reference Include="$(GameDir)\MelonLoader\net6\0Harmony.dll" Private="false" />
+    <Reference Include="$(GameDir)\MelonLoader\net6\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(GameDir)\MelonLoader\net6\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(Gen)\Il2CppCarrotPlanet.dll" Private="false" />
+    <Reference Include="$(Gen)\Il2CppFishNet.Runtime.dll" Private="false" />
+    <Reference Include="$(Gen)\Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(Gen)\Unity.InputSystem.dll" Private="false" />
+    <Reference Include="$(Gen)\UnityEngine.UIElementsModule.dll" Private="false" />
+    <Reference Include="$(Gen)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Gen)\UnityEngine.IMGUIModule.dll" Private="false" />
+  </ItemGroup>
+</Project>

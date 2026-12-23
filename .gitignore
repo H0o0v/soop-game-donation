@@ -1,0 +1,9 @@
+bin/
+obj/
+*.dll
+*.exe
+*.zip
+*.pdb
+MelonPreferences.cfg
+*_grants.txt
+CarrotDonation_log.txt

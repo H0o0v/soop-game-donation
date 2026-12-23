@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <GameDir>D:\Program Files (x86)\Steam\steamapps\common\Potato Please</GameDir>
+    <ML>$(GameDir)\MelonLoader</ML>
+    <!-- 배포용: DLL에 PC 경로(사용자 이름)가 들어가지 않게 -->
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(ML)\net6\MelonLoader.dll" Private="false" />
+    <Reference Include="$(ML)\net6\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(ML)\Il2CppAssemblies\Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(ML)\Il2CppAssemblies\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(ML)\Il2CppAssemblies\Unity.InputSystem.dll" Private="false" />
+    <Reference Include="$(ML)\Il2CppAssemblies\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(ML)\Il2CppAssemblies\Unity.RenderPipelines.Core.Runtime.dll" Private="false" />
+    <Reference Include="$(ML)\Il2CppAssemblies\UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(ML)\Il2CppAssemblies\UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(ML)\Il2CppAssemblies\UnityEngine.TextRenderingModule.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="bridge.html" LogicalName="PotatoDonation.bridge.html" />
+  </ItemGroup>
+  <!-- 빌드하면 게임의 Mods 폴더로 복사 -->
+  <Target Name="CopyToMods" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\Mods" />
+  </Target>
+</Project>
