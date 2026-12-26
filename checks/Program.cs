@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
-using CarrotDonation;
 using SoopDonation;
 
 static void Check(bool ok, string what) { if (!ok) throw new Exception("FAIL " + what); Console.WriteLine("ok " + what); }
@@ -11,8 +10,10 @@ static void Check(bool ok, string what) { if (!ok) throw new Exception("FAIL " +
 // 후원표
 var known = new[] { "에어쇼", "당근 비", "당근 심기", "당근 수확", "돈 증가", "돈 감소", "거대 당근", "속도 버프", "네잎클로버", "혜성", "무지개", "폭탄 당근", "바구니 비우기", "섹터 당근 제거", "시간 배속", "슬롯머신" };
 var warns = new List<string>();
-Check(Table.Parse(Table.Default, known, warns.Add).Count == 15 && warns.Count == 0, "default table");
-Check(Table.Parse("5 = 없는것\n6 = 에어쇼\r\n6 = 혜성\nx\n", known, warns.Add).Count == 1 && warns.Count == 3, "bad lines reported");
+Check(EffectTable.Parse(CarrotDonation.Table.Default, known, warns.Add).Count == 15 && warns.Count == 0, "default table");
+Check(EffectTable.Parse("5 = 없는것\n6 = 에어쇼\r\n6 = 혜성\nx\n", known, warns.Add).Count == 1 && warns.Count == 3, "bad lines reported");
+warns.Clear();
+Check(EffectTable.Parse(QuadrillionDonation.Table.Default, QuadrillionDonation.Table.Names, warns.Add).Count == 5 && warns.Count == 0, "quadrillion default table");
 
 // 지급 기록 3일 삭제
 var f = Path.GetTempFileName(); var now = new DateTime(2026, 1, 10, 12, 0, 0);

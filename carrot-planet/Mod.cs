@@ -147,7 +147,7 @@ public class Mod : MelonMod
 
     void LoadTable()
     {
-        try { _table = Table.Load(TablePath, Events.Select(e => e.Name).ToArray(), LoggerInstance.Warning); }
+        try { _table = EffectTable.Load(TablePath, Table.Default, Events.Select(e => e.Name).ToArray(), LoggerInstance.Warning); }
         catch (Exception e) { LoggerInstance.Error($"table: {e.Message}"); }
         LoggerInstance.Msg($"후원표 {_table.Count}개. F8 테스트 패널, F9 연동 창");
     }

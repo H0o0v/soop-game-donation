@@ -7,6 +7,7 @@ SOOP 방송의 후원에 맞춰 PC 게임 안의 효과를 실행하는 모드 �
 | [`shared`](shared) | SOOP 연동 페이지와 게임 사이의 연결(모든 게임 공통) |
 | [`potato-please`](potato-please) | Potato Please 모드 |
 | [`carrot-planet`](carrot-planet) | Carrot Planet 모드 |
+| [`quadrillion-carrots`](quadrillion-carrots) | Quadrillion Carrots 모드 |
 | [`checks`](checks) | 게임 없이 돌리는 자동 확인 |
 
 SOOP Chat SDK 사용 승인을 기다리는 중이라, 실제 SOOP 계정으로는 아직 시험하지 못했습니다.
@@ -33,6 +34,7 @@ SOOP Chat SDK 사용 승인을 기다리는 중이라, 실제 SOOP 계정으로�
 ```powershell
 dotnet build potato-please -c Release -p:GameDir="게임 폴더 경로"
 dotnet build carrot-planet/CarrotDonation.csproj -c Release -p:GameDir="게임 폴더 경로"
+dotnet build quadrillion-carrots -c Release -p:GameDir="게임 폴더 경로"
 ```
 
 `dotnet run --project checks`로 효과표, 기록 삭제, 연동 페이지 보안을 확인할 수 있습니다. 설치와 사용 방법은 각 폴더의 `dist/README.txt`에 있습니다.

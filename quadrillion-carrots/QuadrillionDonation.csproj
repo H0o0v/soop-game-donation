@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <AssemblyName>QuadrillionDonation</AssemblyName>
+    <DebugType>none</DebugType>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <GameDir>D:\Program Files (x86)\Steam\steamapps\common\Quadrillion Carrots</GameDir>
+    <Loader>$(GameDir)\MelonLoader\net6</Loader>
+    <Gen>$(GameDir)\MelonLoader\Il2CppAssemblies</Gen>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../shared/*.cs" />
+    <Compile Include="$(Extra)/*.cs" Condition="'$(Extra)' != ''" />
+    <EmbeddedResource Include="../shared/bridge.html" LogicalName="SoopDonation.bridge.html" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="$(Loader)\MelonLoader.dll" Private="false" />
+    <Reference Include="$(Loader)\0Harmony.dll" Private="false" />
+    <Reference Include="$(Loader)\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(Loader)\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(Gen)\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(Gen)\Il2CppECM2.dll" Private="false" />
+    <Reference Include="$(Gen)\Il2CppTryMyGames.UIManager.dll" Private="false" />
+    <Reference Include="$(Gen)\Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(Gen)\Unity.InputSystem.dll" Private="false" />
+    <Reference Include="$(Gen)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Gen)\UnityEngine.IMGUIModule.dll" Private="false" />
+  </ItemGroup>
+</Project>
